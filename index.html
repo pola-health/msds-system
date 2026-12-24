@@ -1,0 +1,1825 @@
+DEFAULT_GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxqeRbW_QCUD9pyhW7pmL-Nj4TT0vuv1Am9CHQ6IxtrzVFCDpVx5VOAoTE409E5H2wMpg/exec";
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>사업장 화학물질 및 MSDS 통합관리 시스템</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- QRCode.js CDN (cdnjs) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- Noto Sans KR Font -->
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Noto Sans KR', sans-serif;
+      background-color: #f8fafc;
+    }
+    /* 인쇄 시 QR 라벨 영역만 출력되도록 설정 */
+    @media print {
+      body * {
+        visibility: hidden;
+      }
+      #printLabelArea, #printLabelArea * {
+        visibility: visible;
+      }
+      #printLabelArea {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 100%;
+        padding: 20px;
+        background: white;
+      }
+      .no-print {
+        display: none !important;
+      }
+    }
+    /* 커스텀 스크롤바 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body class="text-slate-800 min-h-screen flex flex-col">
+
+  <!-- 상단 네비게이션 바 -->
+  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 cursor-pointer" onclick="resetToHome()">
+        <div class="bg-emerald-500 p-2 rounded-lg">
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight">화학물질 · MSDS 통합관리</h1>
+            <span id="syncStatusBadge" class="text-[11px] bg-slate-800 text-slate-300 border border-slate-700 px-2 py-0.5 rounded-full">
+              로컬 모드
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">산업안전보건법 제114조 물질안전보건자료 게시·열람 시스템</p>
+        </div>
+      </div>
+
+      <!-- 모드 전환 버튼 -->
+      <div class="flex items-center gap-2">
+        <button onclick="loadChemicals(true)" class="px-2.5 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 transition flex items-center gap-1" title="최신 데이터 새로고침">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <span class="hidden sm:inline">새로고침</span>
+        </button>
+        <button id="btnWorkerMode" onclick="switchMode('worker')" class="px-3.5 py-2 rounded-lg text-sm font-medium bg-emerald-600 text-white shadow-sm transition">
+          근로자 열람 모드
+        </button>
+        <button id="btnAdminMode" onclick="requestAdminMode()" class="px-3.5 py-2 rounded-lg text-sm font-medium bg-slate-700 hover:bg-slate-600 text-slate-200 transition flex items-center gap-1.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+          </svg>
+          보건관리자 모드
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- QR/URL 공유로 직접 진입 시 표시되는 배너 -->
+  <div id="sharedBanner" class="hidden bg-amber-50 border-b border-amber-200 px-4 py-3">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2 text-amber-900 text-sm font-medium">
+        <span class="bg-amber-500 text-white text-xs px-2 py-0.5 rounded font-bold">QR/URL 열람</span>
+        <span>QR코드 또는 공유 링크를 통해 특정 화학물질의 안전보건 정보를 조회 중입니다.</span>
+      </div>
+      <button onclick="clearSharedParam()" class="text-xs bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 px-3 py-1.5 rounded-md font-medium transition">
+        전체 물질 목록 보기
+      </button>
+    </div>
+  </div>
+
+  <!-- 메인 컨테이너 -->
+  <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+    <!-- 보건관리자 전용 툴바 -->
+    <div id="adminToolbar" class="hidden mb-6 bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-full mb-1">
+            보건관리자 권한 활성화됨
+          </span>
+          <h2 class="text-base font-bold text-slate-800">MSDS 등록 · 수정 및 구글 시트 실시간 DB 연동 관리</h2>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="openChemicalModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-semibold shadow-sm transition flex items-center gap-1.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+            </svg>
+            신규 화학물질 등록
+          </button>
+          <button onclick="openSheetSetupModal()" class="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-3.5 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-1.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+            </svg>
+            구글 시트 연동 설정
+          </button>
+          <button onclick="exportDataJSON()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-lg text-sm font-medium transition" title="등록된 데이터를 JSON 파일로 백업">
+            백업(JSON)
+          </button>
+          <label class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-lg text-sm font-medium transition cursor-pointer" title="백업한 JSON 파일 불러오기">
+            복원
+            <input type="file" id="importFileInput" accept=".json" class="hidden" onchange="importDataJSON(event)">
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- 검색 및 필터 영역 -->
+    <div id="searchFilterSection" class="bg-white rounded-xl border border-slate-200 p-4 mb-4 shadow-sm">
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+        <div class="md:col-span-6 relative">
+          <input type="text" id="searchInput" oninput="renderChemicals()" placeholder="제품명, 구성 화학물질명, 제조사, 사용용도 또는 사업소 검색..." class="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none">
+          <svg class="w-5 h-5 text-slate-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+        </div>
+        <div class="md:col-span-3">
+          <select id="deptFilter" onchange="syncDeptFromDropdown()" class="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+            <option value="">전체 사업소</option>
+            <option value="부천사업소">부천사업소</option>
+            <option value="고양사업소">고양사업소</option>
+            <option value="안양사업소">안양사업소</option>
+            <option value="수원사업소">수원사업소</option>
+          </select>
+        </div>
+        <div class="md:col-span-3">
+          <select id="hazardFilter" onchange="renderChemicals()" class="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+            <option value="">전체 유해·위험성 분류</option>
+            <option value="flammable">인화성 (화재주의)</option>
+            <option value="toxic">급성독성 (중독주의)</option>
+            <option value="corrosive">부식성 (화상/부식)</option>
+            <option value="health">건강유해성 (발암/호흡기)</option>
+            <option value="exclamation">경고 (자극성)</option>
+            <option value="environment">환경유해성</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- 메인 탭 (전체 / 제품명 / 화학물질) 및 하위 필터링 버튼 영역 -->
+    <div class="bg-white rounded-xl border border-slate-200 p-4 mb-4 shadow-xs space-y-3">
+      <!-- 1차 탭: 전체 / 제품명 / 화학물질 -->
+      <div class="flex flex-wrap items-center gap-2 pb-2.5 border-b border-slate-100">
+        <span class="text-xs font-bold text-slate-600 mr-1">분류 탭:</span>
+        <button type="button" id="catBtn-all" onclick="setSearchScope('all')" class="px-4 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white shadow-xs transition">
+          전체
+        </button>
+        <button type="button" id="catBtn-product" onclick="setSearchScope('product')" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+          제품명
+        </button>
+        <button type="button" id="catBtn-chemical" onclick="setSearchScope('chemical')" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+          화학물질
+        </button>
+      </div>
+
+      <!-- 2차 하위 필터 1: 사업소 4개 (전체 / 제품명 / 화학물질 탭 모두에서 표시) -->
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="text-xs font-semibold text-slate-500 mr-1.5">사업소 선택:</span>
+        <button type="button" id="subDeptBtn-all" onclick="setSubDeptFilter('')" class="px-3 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white transition">
+          전체 사업소
+        </button>
+        <button type="button" id="subDeptBtn-부천사업소" onclick="setSubDeptFilter('부천사업소')" class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-300 hover:bg-emerald-50 transition">
+          부천사업소
+        </button>
+        <button type="button" id="subDeptBtn-고양사업소" onclick="setSubDeptFilter('고양사업소')" class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-300 hover:bg-emerald-50 transition">
+          고양사업소
+        </button>
+        <button type="button" id="subDeptBtn-안양사업소" onclick="setSubDeptFilter('안양사업소')" class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-300 hover:bg-emerald-50 transition">
+          안양사업소
+        </button>
+        <button type="button" id="subDeptBtn-수원사업소" onclick="setSubDeptFilter('수원사업소')" class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-300 hover:bg-emerald-50 transition">
+          수원사업소
+        </button>
+      </div>
+
+      <!-- 2차 하위 필터 2: 법적 관리대상 항목 (화학물질 탭 선택 시 표시) -->
+      <div id="chemicalRegulationSubBar" class="hidden pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+        <span class="text-xs font-semibold text-indigo-700 mr-1.5">법적 관리대상 필터:</span>
+        <div id="subRegButtonsContainer" class="flex flex-wrap items-center gap-1.5">
+          <!-- JS로 렌더링 -->
+        </div>
+      </div>
+    </div>
+
+    <!-- 요약 통계 바 -->
+    <div class="flex items-center justify-between mb-4">
+      <p class="text-sm text-slate-600">
+        총 <span id="totalCount" class="font-bold text-slate-900">0</span>종의 화학물질(제품)이 등록되어 있습니다.
+      </p>
+      <p id="loadingIndicator" class="hidden text-xs font-semibold text-indigo-600 animate-pulse">
+        구글 스프레드시트와 동기화 중...
+      </p>
+    </div>
+
+    <!-- 화학물질 카드 그리드 -->
+    <div id="chemicalGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      <!-- JavaScript로 동적 렌더링 -->
+    </div>
+
+    <!-- 검색 결과 없음 안내 -->
+    <div id="emptyState" class="hidden text-center py-16 bg-white rounded-xl border border-dashed border-slate-300">
+      <svg class="w-12 h-12 text-slate-400 mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+      </svg>
+      <p class="text-slate-600 font-medium">조건에 일치하는 화학물질이 없습니다.</p>
+      <p class="text-sm text-slate-400 mt-1">검색어나 사업소·법적 관리대상 필터를 변경해 보세요.</p>
+    </div>
+  </main>
+
+  <!-- 푸터 -->
+  <footer class="bg-white border-t border-slate-200 py-5 mt-12">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center text-xs text-slate-500 space-y-1">
+      <p>본 시스템은 사업장 내 화학물질 취급 근로자의 알 권리 보장과 안전보건 관리를 위해 제작되었습니다.</p>
+      <p>Google Apps Script 연동 시 보건관리자가 등록·수정한 모든 MSDS가 전 사업소 근로자 스마트폰에 실시간 동기화됩니다.</p>
+    </div>
+  </footer>
+
+  <!-- ==========================================
+       모달 1: 근로자용 MSDS 상세 열람 모달
+  =========================================== -->
+  <div id="detailModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-40 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-3xl w-full shadow-2xl overflow-hidden my-8">
+      <div class="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
+        <div>
+          <div id="detailDeptBadgeContainer" class="flex flex-wrap gap-1.5"></div>
+          <h3 id="detailTitle" class="text-xl font-bold mt-1.5">제품명</h3>
+        </div>
+        <button onclick="closeModal('detailModal')" class="text-slate-400 hover:text-white p-1">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-5 max-h-[78vh] overflow-y-auto">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-sm">
+          <div>
+            <span class="text-xs text-slate-500 block">제조사 / 공급업체</span>
+            <span id="detailManufacturer" class="font-semibold text-slate-800">-</span>
+          </div>
+          <div>
+            <span class="text-xs text-slate-500 block">사용용도</span>
+            <span id="detailUsage" class="font-semibold text-slate-800">-</span>
+          </div>
+          <div>
+            <span class="text-xs text-slate-500 block">등록·개정일자</span>
+            <span id="detailUpdated" class="font-semibold text-slate-800">-</span>
+          </div>
+        </div>
+
+        <div>
+          <h4 class="text-sm font-bold text-slate-700 mb-2 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-indigo-600"></span>
+            구성 화학물질 및 법적 규제 현황
+          </h4>
+          <div id="detailIngredientsContainer" class="space-y-2.5"></div>
+        </div>
+
+        <div>
+          <h4 class="text-sm font-bold text-slate-700 mb-2 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-red-500"></span>
+            GHS 유해·위험성 그림문자
+          </h4>
+          <div id="detailGhsContainer" class="flex flex-wrap gap-3"></div>
+        </div>
+
+        <div>
+          <h4 class="text-sm font-bold text-slate-700 mb-2 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-blue-500"></span>
+            작업 시 필수 착용 보호구
+          </h4>
+          <div id="detailPpeContainer" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="bg-amber-50/70 border border-amber-200 rounded-xl p-4">
+            <h4 class="text-sm font-bold text-amber-900 mb-1.5">취급 및 저장 주의사항</h4>
+            <p id="detailHandling" class="text-sm text-amber-950 whitespace-pre-line leading-relaxed">-</p>
+          </div>
+          <div class="bg-red-50/70 border border-red-200 rounded-xl p-4">
+            <h4 class="text-sm font-bold text-red-900 mb-1.5">누출·노출 시 응급조치</h4>
+            <p id="detailFirstAid" class="text-sm text-red-950 whitespace-pre-line leading-relaxed">-</p>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-slate-200 flex flex-col sm:flex-row gap-3">
+          <a id="detailPdfLink" href="#" target="_blank" rel="noopener noreferrer" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-center py-3 px-4 rounded-xl font-bold text-sm shadow-sm transition flex items-center justify-center gap-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+            MSDS 전체 원문(PDF/링크) 열기
+          </a>
+          <button id="detailQrBtn" class="bg-slate-100 hover:bg-slate-200 text-slate-800 py-3 px-4 rounded-xl font-semibold text-sm transition flex items-center justify-center gap-1.5">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+            </svg>
+            QR코드 / 공유 URL
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       모달 2: 보건관리자 등록 / 수정 모달
+  =========================================== -->
+  <div id="formModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-40 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-3xl w-full shadow-2xl overflow-hidden my-8">
+      <div class="bg-indigo-900 text-white px-6 py-4 flex items-center justify-between">
+        <h3 id="formModalTitle" class="text-lg font-bold">신규 화학물질 및 MSDS 등록</h3>
+        <button onclick="closeModal('formModal')" class="text-indigo-200 hover:text-white">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <form id="chemicalForm" onsubmit="saveChemical(event)" class="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
+        <input type="hidden" id="editId">
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">제품명 *</label>
+            <input type="text" id="inputName" required placeholder="예: 이소프로필알코올 (IPA)" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">제조사 / 공급업체 *</label>
+            <input type="text" id="inputManufacturer" required placeholder="예: 한국정밀화학(주)" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">사용용도 *</label>
+            <input type="text" id="inputUsage" required placeholder="예: 세척제, 희석제, 표면탈지" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1.5">취급 사업소 선택 * (중복 선택 가능)</label>
+          <div id="deptCheckboxes" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+          <p id="deptErrorMsg" class="hidden text-xs text-red-600 mt-1">최소 1개 이상의 취급 사업소를 선택해주세요.</p>
+        </div>
+
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-4">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h4 class="text-xs font-bold text-slate-800">구성 화학물질 및 규제 해당여부 *</h4>
+              <p class="text-[11px] text-slate-500">제품에 함유된 화학물질명, 함유량 및 해당하는 법적 관리항목을 체크하세요.</p>
+            </div>
+            <button type="button" onclick="addIngredientRow()" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-xs transition flex items-center gap-1">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+              </svg>
+              화학물질 추가
+            </button>
+          </div>
+          <div id="ingredientsContainer" class="space-y-3"></div>
+          <p id="ingredientErrorMsg" class="hidden text-xs text-red-600 mt-2">최소 1개 이상의 화학물질명을 입력해주세요.</p>
+        </div>
+
+        <div class="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3.5">
+          <label class="block text-xs font-bold text-indigo-900 mb-1">MSDS 원문 파일 URL (구글 드라이브 공유링크, 안전보건공단 링크 등) *</label>
+          <input type="url" id="inputPdfUrl" required placeholder="https://drive.google.com/file/d/..." class="w-full px-3 py-2 border border-indigo-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+          <p class="text-[11px] text-indigo-700 mt-1">
+            * MSDS PDF 파일을 Google Drive에 업로드 후 '링크가 있는 모든 사용자 보기'로 설정하여 주소를 붙여넣으세요.
+          </p>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-2">GHS 유해·위험성 그림문자 선택 (복수 선택 가능)</label>
+          <div id="ghsCheckboxes" class="grid grid-cols-3 sm:grid-cols-5 gap-2"></div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">필수 착용 보호구 (쉼표로 구분)</label>
+          <input type="text" id="inputPpe" placeholder="예: 방독마스크, 내화학성 장갑, 보안경" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">취급 및 저장 주의사항</label>
+            <textarea id="inputHandling" rows="3" placeholder="화기 엄금, 국소배기장치 가동, 밀폐용기 보관 등" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"></textarea>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">누출·노출 시 응급조치 요령</label>
+            <textarea id="inputFirstAid" rows="3" placeholder="피부 접촉 시 다량의 물로 15분 이상 세척, 흡입 시 신선한 공기가 있는 곳으로 이동" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"></textarea>
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-200 flex justify-end gap-2">
+          <button type="button" onclick="closeModal('formModal')" class="px-4 py-2 rounded-lg text-sm font-medium bg-slate-100 hover:bg-slate-200 text-slate-700">
+            취소
+          </button>
+          <button type="submit" id="saveSubmitBtn" class="px-5 py-2 rounded-lg text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm">
+            저장하기
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       모달 3: 구글 스프레드시트 실시간 연동 설정 모달
+  =========================================== -->
+  <div id="sheetSetupModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden my-8">
+      <div class="bg-emerald-900 text-white px-6 py-4 flex items-center justify-between">
+        <h3 class="text-lg font-bold">구글 스프레드시트(Apps Script) 실시간 연동 설정</h3>
+        <button onclick="closeModal('sheetSetupModal')" class="text-emerald-200 hover:text-white">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-4 max-h-[80vh] overflow-y-auto text-sm">
+        <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-2 text-xs text-emerald-950">
+          <p class="font-bold text-sm text-emerald-900">1단계. 구글 시트에 아래 Apps Script 코드를 붙여넣고 웹 앱으로 배포하세요.</p>
+          <ol class="list-decimal list-inside space-y-1 leading-relaxed">
+            <li>새 <strong>Google 스프레드시트</strong> 생성 → 상단 메뉴 <strong>[확장 프로그램] → [Apps Script]</strong> 클릭</li>
+            <li>아래 코드를 복사해 붙여넣고 저장 후 우측 상단 <strong>[배포] → [새 배포]</strong> 클릭</li>
+            <li>유형: <strong>웹 앱</strong> / 다음 사용자 권한으로 실행: <strong>나</strong> / 액세스 권한: <strong>모든 사용자</strong>로 배포</li>
+            <li>발급된 <strong>웹 앱 URL (https://script.google.com/macros/s/.../exec)</strong>을 아래 입력란에 저장</li>
+          </ol>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-bold text-slate-700">Google Apps Script 복사용 코드 (Code.gs)</span>
+            <button type="button" onclick="copyGasScript()" class="text-xs bg-slate-800 hover:bg-slate-700 text-white px-2.5 py-1 rounded font-semibold">
+              스크립트 코드 복사
+            </button>
+          </div>
+          <textarea id="gasCodeBox" readonly rows="8" class="w-full p-3 bg-slate-900 text-emerald-300 font-mono text-[11px] rounded-xl outline-none"></textarea>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">2단계. 발급받은 Google Apps Script 웹 앱 URL 입력</label>
+          <input type="url" id="gasUrlInput" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+          <p class="text-[11px] text-slate-500 mt-1">
+            * 모든 근로자 PC/스마트폰에서도 자동으로 연결되게 하려면, HTML 코드 상단의 <code>DEFAULT_GAS_WEB_APP_URL</code> 변수에도 이 주소를 넣은 뒤 배포하세요.
+          </p>
+        </div>
+
+        <div class="pt-3 border-t border-slate-200 flex flex-wrap justify-between gap-2">
+          <button type="button" onclick="syncLocalToSheet()" class="px-3.5 py-2 rounded-lg text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200">
+            현재 목록 전체를 구글 시트로 일괄 업로드
+          </button>
+          <div class="flex gap-2">
+            <button type="button" onclick="closeModal('sheetSetupModal')" class="px-4 py-2 rounded-lg text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">취소</button>
+            <button type="button" onclick="saveGasUrlSetting()" class="px-5 py-2 rounded-lg text-sm bg-emerald-600 hover:bg-emerald-700 text-white font-bold">연동 저장 및 동기화</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       모달 4: QR코드 발급 및 인쇄 모달
+  =========================================== -->
+  <div id="qrModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden">
+      <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between no-print">
+        <h3 class="text-base font-bold">현장 게시용 MSDS QR코드</h3>
+        <button onclick="closeModal('qrModal')" class="text-slate-400 hover:text-white">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div id="printLabelArea" class="p-6 text-center">
+        <div class="border-2 border-slate-900 rounded-xl p-5 bg-white">
+          <div class="bg-red-600 text-white font-bold text-xs py-1 px-3 rounded-full inline-block mb-2">
+            물질안전보건자료(MSDS) 현장 열람
+          </div>
+          <h4 id="qrChemName" class="text-xl font-extrabold text-slate-900 mb-1">제품명</h4>
+          <p id="qrChemMeta" class="text-xs text-slate-600 mb-4">제조사 | 취급사업소</p>
+
+          <div id="qrcodeContainer" class="flex justify-center items-center my-3 p-3 bg-white border border-slate-200 rounded-lg mx-auto w-fit"></div>
+
+          <p class="text-xs font-semibold text-slate-700 mt-3">
+            스마트폰 카메라로 QR코드를 스캔하면<br>구성물질, 법적규제, 보호구 및 MSDS 원문을 즉시 확인할 수 있습니다.
+          </p>
+        </div>
+      </div>
+
+      <div class="px-6 pb-6 space-y-2.5 no-print">
+        <div class="flex gap-2">
+          <input type="text" id="shareUrlInput" readonly class="flex-1 px-3 py-2 bg-slate-100 border border-slate-300 rounded-lg text-xs text-slate-600 outline-none">
+          <button onclick="copyShareUrl()" class="bg-slate-800 hover:bg-slate-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition">
+            URL 복사
+          </button>
+        </div>
+        <button onclick="window.print()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl text-sm font-bold shadow-sm transition flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+          </svg>
+          QR 경고표지 라벨 인쇄하기
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       모달 5: 보건관리자 인증 모달
+  =========================================== -->
+  <div id="pinModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl">
+      <h3 class="text-lg font-bold text-slate-900 mb-1">보건관리자 인증</h3>
+      <p class="text-xs text-slate-500 mb-4">MSDS 등록 및 수정을 위해 관리자 비밀번호를 입력하세요.<br>(초기 테스트 비밀번호: <strong class="text-indigo-600">1234</strong>)</p>
+      <input type="password" id="pinInput" maxlength="10" placeholder="비밀번호 입력" onkeydown="if(event.key==='Enter') verifyPin()" class="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm mb-4 focus:ring-2 focus:ring-indigo-500 outline-none">
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal('pinModal')" class="px-4 py-2 rounded-lg text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">취소</button>
+        <button onclick="verifyPin()" class="px-4 py-2 rounded-lg text-sm bg-indigo-600 hover:bg-indigo-700 text-white font-bold">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       모달 6: 삭제 확인 커스텀 모달
+  =========================================== -->
+  <div id="deleteModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl">
+      <h3 class="text-lg font-bold text-slate-900 mb-2">화학물질 정보 삭제</h3>
+      <p id="deleteTargetText" class="text-sm text-slate-600 mb-5">선택한 화학물질 정보를 정말 삭제하시겠습니까?</p>
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal('deleteModal')" class="px-4 py-2 rounded-lg text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">취소</button>
+        <button id="confirmDeleteBtn" class="px-4 py-2 rounded-lg text-sm bg-red-600 hover:bg-red-700 text-white font-bold">삭제</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 배너 -->
+  <div id="toast" class="fixed bottom-5 right-5 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg text-sm font-medium transform translate-y-20 opacity-0 transition-all duration-300 z-50">
+    알림 메시지
+  </div>
+
+  <script>
+    // =========================================================================
+    // [중요] 발급받은 Google Apps Script 웹 앱 URL을 아래 큰따옴표 안에 붙여넣으세요.
+    // 예: const DEFAULT_GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbx.../exec";
+    // =========================================================================
+    const DEFAULT_GAS_WEB_APP_URL = "";
+
+    const GAS_CODE_TEMPLATE = `const SHEET_NAME = 'MSDS_DB';
+
+function getOrCreateSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAME);
+    sheet.appendRow([
+      'id', '제품명', '제조사', '사용용도', '취급사업소',
+      '구성화학물질_요약', 'MSDS_URL', '개정일자', 'RAW_JSON'
+    ]);
+    sheet.getRange(1, 1, 1, 9).setFontWeight('bold').setBackground('#e2e8f0');
+  }
+  return sheet;
+}
+
+function doGet(e) {
+  const sheet = getOrCreateSheet();
+  const rows = sheet.getDataRange().getValues();
+  const list = [];
+  for (let i = 1; i < rows.length; i++) {
+    const rawJson = rows[i][8];
+    if (rawJson) {
+      try {
+        list.push(JSON.parse(rawJson));
+      } catch (err) {}
+    }
+  }
+  return ContentService
+    .createTextOutput(JSON.stringify({ status: 'ok', data: list }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function doPost(e) {
+  const sheet = getOrCreateSheet();
+  const payload = JSON.parse(e.postData.contents);
+  const action = payload.action;
+
+  if (action === 'upsert' && payload.item) {
+    const item = payload.item;
+    const ingSummary = (item.ingredients || [])
+      .map(ing => ing.chemName + '(' + (ing.content || '-') + ')')
+      .join(', ');
+    const rowValues = [
+      item.id,
+      item.name || '',
+      item.manufacturer || '',
+      item.usage || '',
+      (item.depts || []).join(', '),
+      ingSummary,
+      item.pdfUrl || '',
+      item.updatedAt || '',
+      JSON.stringify(item)
+    ];
+
+    const data = sheet.getDataRange().getValues();
+    let targetRow = -1;
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][0]) === String(item.id)) {
+        targetRow = i + 1;
+        break;
+      }
+    }
+    if (targetRow > 0) {
+      sheet.getRange(targetRow, 1, 1, 9).setValues([rowValues]);
+    } else {
+      sheet.appendRow(rowValues);
+    }
+    return ContentService
+      .createTextOutput(JSON.stringify({ status: 'ok' }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  if (action === 'delete' && payload.id) {
+    const data = sheet.getDataRange().getValues();
+    for (let i = data.length - 1; i >= 1; i--) {
+      if (String(data[i][0]) === String(payload.id)) {
+        sheet.deleteRow(i + 1);
+      }
+    }
+    return ContentService
+      .createTextOutput(JSON.stringify({ status: 'ok' }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  if (action === 'syncAll' && Array.isArray(payload.items)) {
+    sheet.clear();
+    sheet.appendRow([
+      'id', '제품명', '제조사', '사용용도', '취급사업소',
+      '구성화학물질_요약', 'MSDS_URL', '개정일자', 'RAW_JSON'
+    ]);
+    sheet.getRange(1, 1, 1, 9).setFontWeight('bold').setBackground('#e2e8f0');
+    payload.items.forEach(item => {
+      const ingSummary = (item.ingredients || [])
+        .map(ing => ing.chemName + '(' + (ing.content || '-') + ')')
+        .join(', ');
+      sheet.appendRow([
+        item.id,
+        item.name || '',
+        item.manufacturer || '',
+        item.usage || '',
+        (item.depts || []).join(', '),
+        ingSummary,
+        item.pdfUrl || '',
+        item.updatedAt || '',
+        JSON.stringify(item)
+      ]);
+    });
+    return ContentService
+      .createTextOutput(JSON.stringify({ status: 'ok' }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  return ContentService
+    .createTextOutput(JSON.stringify({ status: 'error', message: 'Invalid action' }))
+    .setMimeType(ContentService.MimeType.JSON);
+}`;
+
+    // ==========================================
+    // 1. 고정 사업소 목록, 법적 규제 항목 및 GHS 그림문자 정의
+    // ==========================================
+    const BRANCH_OFFICES = ['부천사업소', '고양사업소', '안양사업소', '수원사업소'];
+
+    const REGULATION_OPTIONS = [
+      '관리대상유해물질',
+      '특별관리물질',
+      '특수건강진단',
+      '작업환경측정',
+      '공정보고서',
+      '노출기준설정',
+      '기타'
+    ];
+
+    const GHS_DATA = {
+      flammable: {
+        label: '인화성',
+        svg: `<svg viewBox="0 0 100 100" class="w-12 h-12">
+                <polygon points="50,5 95,50 50,95 5,50" fill="white" stroke="#dc2626" stroke-width="7"/>
+                <path d="M50 25 C55 38, 68 43, 64 58 C62 65, 56 70, 50 72 C42 70, 36 63, 37 53 C38 45, 44 40, 44 33 C47 36, 48 40, 50 25 Z" fill="#1e293b"/>
+                <line x1="33" y1="74" x2="67" y2="74" stroke="#1e293b" stroke-width="4"/>
+              </svg>`
+      },
+      toxic: {
+        label: '급성독성',
+        svg: `<svg viewBox="0 0 100 100" class="w-12 h-12">
+                <polygon points="50,5 95,50 50,95 5,50" fill="white" stroke="#dc2626" stroke-width="7"/>
+                <circle cx="50" cy="42" r="13" fill="#1e293b"/>
+                <rect x="44" y="51" width="12" height="8" fill="#1e293b"/>
+                <circle cx="45" cy="41" r="2.5" fill="white"/>
+                <circle cx="55" cy="41" r="2.5" fill="white"/>
+                <line x1="32" y1="68" x2="68" y2="62" stroke="#1e293b" stroke-width="4" stroke-linecap="round"/>
+                <line x1="32" y1="62" x2="68" y2="68" stroke="#1e293b" stroke-width="4" stroke-linecap="round"/>
+              </svg>`
+      },
+      corrosive: {
+        label: '부식성',
+        svg: `<svg viewBox="0 0 100 100" class="w-12 h-12">
+                <polygon points="50,5 95,50 50,95 5,50" fill="white" stroke="#dc2626" stroke-width="7"/>
+                <rect x="30" y="34" width="16" height="6" rx="2" transform="rotate(-25 30 34)" fill="#1e293b"/>
+                <rect x="54" y="28" width="16" height="6" rx="2" transform="rotate(25 54 28)" fill="#1e293b"/>
+                <line x1="30" y1="62" x2="48" y2="62" stroke="#1e293b" stroke-width="5"/>
+                <path d="M52 62 L70 62 L70 68 L52 68 Z" fill="#1e293b"/>
+                <circle cx="40" cy="49" r="2.5" fill="#1e293b"/>
+                <circle cx="60" cy="49" r="2.5" fill="#1e293b"/>
+              </svg>`
+      },
+      health: {
+        label: '건강유해성',
+        svg: `<svg viewBox="0 0 100 100" class="w-12 h-12">
+                <polygon points="50,5 95,50 50,95 5,50" fill="white" stroke="#dc2626" stroke-width="7"/>
+                <circle cx="50" cy="33" r="8" fill="#1e293b"/>
+                <path d="M35 72 C35 52, 42 45, 50 45 C58 45, 65 52, 65 72 Z" fill="#1e293b"/>
+                <polygon points="50,47 53,55 61,55 55,60 57,68 50,63 43,68 45,60 39,55 47,55" fill="white"/>
+              </svg>`
+      },
+      exclamation: {
+        label: '경고(자극성)',
+        svg: `<svg viewBox="0 0 100 100" class="w-12 h-12">
+                <polygon points="50,5 95,50 50,95 5,50" fill="white" stroke="#dc2626" stroke-width="7"/>
+                <rect x="46.5" y="28" width="7" height="30" rx="3" fill="#1e293b"/>
+                <circle cx="50" cy="67" r="4.5" fill="#1e293b"/>
+              </svg>`
+      },
+      oxidizing: {
+        label: '산화성',
+        svg: `<svg viewBox="0 0 100 100" class="w-12 h-12">
+                <polygon points="50,5 95,50 50,95 5,50" fill="white" stroke="#dc2626" stroke-width="7"/>
+                <circle cx="50" cy="58" r="11" fill="none" stroke="#1e293b" stroke-width="4"/>
+                <path d="M50 24 C54 34, 60 38, 56 46 L44 46 C40 38, 46 34, 50 24 Z" fill="#1e293b"/>
+                <line x1="34" y1="74" x2="66" y2="74" stroke="#1e293b" stroke-width="4"/>
+              </svg>`
+      },
+      environment: {
+        label: '환경유해성',
+        svg: `<svg viewBox="0 0 100 100" class="w-12 h-12">
+                <polygon points="50,5 95,50 50,95 5,50" fill="white" stroke="#dc2626" stroke-width="7"/>
+                <line x1="40" y1="66" x2="40" y2="38" stroke="#1e293b" stroke-width="4"/>
+                <line x1="40" y1="48" x2="31" y2="40" stroke="#1e293b" stroke-width="3"/>
+                <line x1="40" y1="44" x2="49" y2="36" stroke="#1e293b" stroke-width="3"/>
+                <ellipse cx="60" cy="63" rx="10" ry="5" fill="#1e293b"/>
+                <line x1="28" y1="70" x2="72" y2="70" stroke="#1e293b" stroke-width="3"/>
+              </svg>`
+      }
+    };
+
+    // ==========================================
+    // 2. 초기 샘플 데이터 (구글 시트 미연동 시 기본 표시)
+    // ==========================================
+    const DEFAULT_CHEMICALS = [
+      {
+        id: 'chem-101',
+        name: 'IPA 정밀세척제',
+        manufacturer: '한국정밀화학(주)',
+        usage: '부품 표면 탈지 및 정밀 세척',
+        depts: ['부천사업소', '수원사업소'],
+        ingredients: [
+          {
+            chemName: '이소프로필알코올 (2-Propanol)',
+            content: '99.5% 이상',
+            regulations: ['관리대상유해물질', '특수건강진단', '작업환경측정', '노출기준설정']
+          }
+        ],
+        hazards: ['flammable', 'exclamation'],
+        ppe: ['방독마스크(유기가스용)', '내화학성 장갑', '보안경'],
+        handling: '화기·스파크·고열 엄금. 작업 중 국소배기장치를 반드시 가동하고, 미사용 시 용기를 밀폐하여 서늘한 곳에 보관할 것.',
+        firstAid: '눈에 들어갔을 때 즉시 다량의 흐르는 물로 15분 이상 씻어내고 안과 의사의 진료를 받을 것. 흡입 시 신선한 공기가 있는 곳으로 이동.',
+        pdfUrl: 'https://msds.kosha.or.kr/',
+        updatedAt: '2026-11-15'
+      },
+      {
+        id: 'chem-102',
+        name: '수산화나트륨 수용액 (30%)',
+        manufacturer: '대한케미칼',
+        usage: '폐수 pH 중화 및 표면처리',
+        depts: ['고양사업소'],
+        ingredients: [
+          {
+            chemName: '수산화나트륨 (Sodium hydroxide)',
+            content: '30%',
+            regulations: ['관리대상유해물질', '작업환경측정', '노출기준설정']
+          },
+          {
+            chemName: '정제수 (Water)',
+            content: '70%',
+            regulations: []
+          }
+        ],
+        hazards: ['corrosive', 'exclamation'],
+        ppe: ['안면보호구(보안면)', '내산·내알칼리 장갑', '내화학성 앞치마', '안전장화'],
+        handling: '산성 물질과 절대 혼합 금지(격렬한 발열 반응). 희석 시 반드시 물에 수산화나트륨을 조금씩 넣으면서 교반할 것.',
+        firstAid: '피부 접촉 시 오염된 의복을 즉시 벗고 다량의 물로 20분 이상 세척. 화학화상 발생 시 즉시 응급의료기관 후송.',
+        pdfUrl: 'https://msds.kosha.or.kr/',
+        updatedAt: '2026-10-02'
+      },
+      {
+        id: 'chem-103',
+        name: '우레탄 전용 신너 TH-500',
+        manufacturer: '에스원화학',
+        usage: '도장 점도 조절 및 장비 세척',
+        depts: ['안양사업소', '부천사업소'],
+        ingredients: [
+          {
+            chemName: '톨루엔 (Toluene)',
+            content: '45~55%',
+            regulations: ['관리대상유해물질', '특수건강진단', '작업환경측정', '공정보고서', '노출기준설정']
+          },
+          {
+            chemName: '자일렌 (Xylene)',
+            content: '20~30%',
+            regulations: ['관리대상유해물질', '특수건강진단', '작업환경측정', '노출기준설정']
+          }
+        ],
+        hazards: ['flammable', 'health', 'exclamation'],
+        ppe: ['방독마스크(유기가스용)', '불침투성 보호장갑', '보안경'],
+        handling: '정전기 방지 조치 필수(접지 확인). 밀폐된 공간에서 단독 작업 금지 및 작업환경측정·특수건강진단 대상 물질.',
+        firstAid: '증기 흡입으로 어지러움·메스꺼움 발생 시 즉시 작업을 중단하고 신선한 공기를 마시게 한 후 의료조치를 받을 것.',
+        pdfUrl: 'https://msds.kosha.or.kr/',
+        updatedAt: '2026-12-01'
+      },
+      {
+        id: 'chem-104',
+        name: '차아염소산나트륨 (12%)',
+        manufacturer: '한빛소재(주)',
+        usage: '냉각탑 살균 및 수처리 소독',
+        depts: ['수원사업소'],
+        ingredients: [
+          {
+            chemName: '차아염소산나트륨 (Sodium hypochlorite)',
+            content: '12%',
+            regulations: ['기타']
+          }
+        ],
+        hazards: ['corrosive', 'environment'],
+        ppe: ['방독마스크(할로겐가스용)', '내화학성 장갑', '보안경'],
+        handling: '직사광선 및 고온을 피하고 환기가 잘 되는 냉암소에 보관. 산성 세제와 혼합 시 유독한 염소가스가 발생하므로 절대 혼합 금지.',
+        firstAid: '피부나 눈에 묻었을 경우 즉시 다량의 깨끗한 물로 15분 이상 씻어내고 의사의 진찰을 받을 것.',
+        pdfUrl: 'https://msds.kosha.or.kr/',
+        updatedAt: '2026-12-10'
+      }
+    ];
+
+    const STORAGE_KEY = 'workplace_msds_db_v5';
+    const GAS_URL_STORAGE_KEY = 'workplace_msds_gas_url';
+    const ADMIN_PIN = '1234';
+
+    let chemicals = [];
+    let isAdminMode = false;
+    let currentSearchScope = 'all';
+    let currentSubDept = '';
+    let currentSubRegulation = '';
+
+    // ==========================================
+    // 3. 초기화 및 구글 스프레드시트 실시간 통신
+    // ==========================================
+    window.addEventListener('DOMContentLoaded', async () => {
+      document.getElementById('gasCodeBox').value = GAS_CODE_TEMPLATE;
+      renderDeptCheckboxes();
+      renderGhsCheckboxes();
+      renderSubRegulationButtons();
+      populateDeptFilter();
+      updateSyncBadge();
+
+      await loadChemicals(false);
+      checkUrlParameters();
+      renderChemicals();
+    });
+
+    function getActiveGasUrl() {
+      const savedUrl = localStorage.getItem(GAS_URL_STORAGE_KEY);
+      if (savedUrl && savedUrl.trim().startsWith('https://script.google.com/')) {
+        return savedUrl.trim();
+      }
+      if (DEFAULT_GAS_WEB_APP_URL && DEFAULT_GAS_WEB_APP_URL.trim().startsWith('https://script.google.com/')) {
+        return DEFAULT_GAS_WEB_APP_URL.trim();
+      }
+      return '';
+    }
+
+    function updateSyncBadge() {
+      const badge = document.getElementById('syncStatusBadge');
+      const url = getActiveGasUrl();
+      if (url) {
+        badge.textContent = '구글시트 실시간 연동됨';
+        badge.className = 'text-[11px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2.5 py-0.5 rounded-full font-semibold';
+      } else {
+        badge.textContent = '로컬 저장 모드';
+        badge.className = 'text-[11px] bg-slate-800 text-slate-300 border border-slate-700 px-2.5 py-0.5 rounded-full';
+      }
+    }
+
+    function normalizeItem(item) {
+      const depts = Array.isArray(item.depts)
+        ? item.depts
+        : (item.dept ? [item.dept] : []);
+      const ingredients = Array.isArray(item.ingredients)
+        ? item.ingredients
+        : [{
+            chemName: item.name || '',
+            content: '-',
+            regulations: []
+          }];
+      return {
+        ...item,
+        usage: item.usage || '',
+        depts,
+        ingredients
+      };
+    }
+
+    async function loadChemicals(manualRefresh = false) {
+      const gasUrl = getActiveGasUrl();
+      const loader = document.getElementById('loadingIndicator');
+
+      if (gasUrl) {
+        loader.classList.remove('hidden');
+        try {
+          const res = await fetch(`${gasUrl}?t=${Date.now()}`);
+          const json = await res.json();
+          if (json && json.status === 'ok' && Array.isArray(json.data)) {
+            chemicals = json.data.map(normalizeItem);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(chemicals));
+            renderChemicals();
+            if (manualRefresh) showToast('구글 스프레드시트에서 최신 데이터를 불러왔습니다.');
+            loader.classList.add('hidden');
+            return;
+          }
+        } catch (err) {
+          console.error('구글 시트 조회 오류:', err);
+          if (manualRefresh) showToast('구글 시트 연결에 실패하여 로컬 캐시 데이터를 표시합니다.');
+        } finally {
+          loader.classList.add('hidden');
+        }
+      }
+
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          chemicals = Array.isArray(parsed) ? parsed.map(normalizeItem) : [...DEFAULT_CHEMICALS];
+        } catch (e) {
+          chemicals = [...DEFAULT_CHEMICALS];
+        }
+      } else {
+        chemicals = [...DEFAULT_CHEMICALS];
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(chemicals));
+      }
+
+      if (manualRefresh && !gasUrl) {
+        renderChemicals();
+        showToast('목록을 새로고침했습니다.');
+      }
+    }
+
+    async function postToGas(payload) {
+      const gasUrl = getActiveGasUrl();
+      if (!gasUrl) return false;
+      const loader = document.getElementById('loadingIndicator');
+      loader.classList.remove('hidden');
+      try {
+        const res = await fetch(gasUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        const result = await res.json();
+        return result && result.status === 'ok';
+      } catch (err) {
+        console.error('구글 시트 전송 오류:', err);
+        return false;
+      } finally {
+        loader.classList.add('hidden');
+      }
+    }
+
+    // ==========================================
+    // 4. 구글 시트 연동 설정 모달 제어
+    // ==========================================
+    function openSheetSetupModal() {
+      document.getElementById('gasUrlInput').value = getActiveGasUrl();
+      document.getElementById('sheetSetupModal').classList.remove('hidden');
+    }
+
+    function copyGasScript() {
+      const box = document.getElementById('gasCodeBox');
+      box.select();
+      box.setSelectionRange(0, 99999);
+      try {
+        document.execCommand('copy');
+        showToast('Google Apps Script 코드가 복사되었습니다.');
+      } catch (e) {
+        showToast('복사에 실패했습니다. 텍스트를 직접 선택해 복사하세요.');
+      }
+    }
+
+    async function saveGasUrlSetting() {
+      const url = document.getElementById('gasUrlInput').value.trim();
+      if (url && !url.startsWith('https://script.google.com/')) {
+        showToast('올바른 Google Apps Script 웹 앱 URL(https://script.google.com/...)을 입력하세요.');
+        return;
+      }
+      if (url) {
+        localStorage.setItem(GAS_URL_STORAGE_KEY, url);
+      } else {
+        localStorage.removeItem(GAS_URL_STORAGE_KEY);
+      }
+      updateSyncBadge();
+      closeModal('sheetSetupModal');
+      await loadChemicals(true);
+    }
+
+    async function syncLocalToSheet() {
+      const url = document.getElementById('gasUrlInput').value.trim() || getActiveGasUrl();
+      if (!url || !url.startsWith('https://script.google.com/')) {
+        showToast('먼저 유효한 구글 웹 앱 URL을 입력하고 저장해주세요.');
+        return;
+      }
+      localStorage.setItem(GAS_URL_STORAGE_KEY, url);
+      updateSyncBadge();
+      const ok = await postToGas({ action: 'syncAll', items: chemicals });
+      if (ok) {
+        showToast(`총 ${chemicals.length}건의 데이터가 구글 스프레드시트에 업로드되었습니다.`);
+        closeModal('sheetSetupModal');
+      } else {
+        showToast('구글 스프레드시트 업로드 중 오류가 발생했습니다.');
+      }
+    }
+
+    // ==========================================
+    // 5. 분류 탭 (전체 / 제품명 / 화학물질) 및 하위 필터 제어
+    // ==========================================
+    function setSearchScope(scope) {
+      currentSearchScope = scope;
+      const buttons = {
+        all: document.getElementById('catBtn-all'),
+        product: document.getElementById('catBtn-product'),
+        chemical: document.getElementById('catBtn-chemical')
+      };
+
+      const placeholders = {
+        all: '제품명, 구성 화학물질명, 제조사, 사용용도 또는 사업소 검색...',
+        product: '제품명으로 검색하세요...',
+        chemical: '함유된 화학물질명으로 검색하세요...'
+      };
+      document.getElementById('searchInput').placeholder = placeholders[scope];
+
+      Object.entries(buttons).forEach(([key, btn]) => {
+        if (key === scope) {
+          btn.className = 'px-4 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white shadow-xs transition';
+        } else {
+          btn.className = 'px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition';
+        }
+      });
+
+      const regSubBar = document.getElementById('chemicalRegulationSubBar');
+      if (scope === 'chemical') {
+        regSubBar.classList.remove('hidden');
+      } else {
+        regSubBar.classList.add('hidden');
+        setSubRegulationFilter('', false);
+      }
+
+      renderChemicals();
+    }
+
+    function setSubDeptFilter(dept) {
+      currentSubDept = dept;
+      document.getElementById('deptFilter').value = dept;
+
+      const allBtn = document.getElementById('subDeptBtn-all');
+      allBtn.className = dept === ''
+        ? 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white transition'
+        : 'px-3 py-1 rounded-full text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-300 hover:bg-emerald-50 transition';
+
+      BRANCH_OFFICES.forEach(branch => {
+        const btn = document.getElementById(`subDeptBtn-${branch}`);
+        if (!btn) return;
+        btn.className = dept === branch
+          ? 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white transition'
+          : 'px-3 py-1 rounded-full text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-300 hover:bg-emerald-50 transition';
+      });
+
+      renderChemicals();
+    }
+
+    function syncDeptFromDropdown() {
+      const val = document.getElementById('deptFilter').value;
+      setSubDeptFilter(val);
+    }
+
+    function renderSubRegulationButtons() {
+      const container = document.getElementById('subRegButtonsContainer');
+      const allBtnHtml = `
+        <button type="button" id="subRegBtn-all" onclick="setSubRegulationFilter('')" class="px-3 py-1 rounded-full text-xs font-bold bg-indigo-600 text-white transition">
+          전체 항목
+        </button>
+      `;
+      const regBtnsHtml = REGULATION_OPTIONS.map(reg => `
+        <button type="button" id="subRegBtn-${reg}" onclick="setSubRegulationFilter('${reg}')" class="px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50/60 text-indigo-900 border border-indigo-200 hover:bg-indigo-100 transition">
+          ${reg}
+        </button>
+      `).join('');
+
+      container.innerHTML = allBtnHtml + regBtnsHtml;
+    }
+
+    function setSubRegulationFilter(reg, shouldRender = true) {
+      currentSubRegulation = reg;
+
+      const allBtn = document.getElementById('subRegBtn-all');
+      if (allBtn) {
+        allBtn.className = reg === ''
+          ? 'px-3 py-1 rounded-full text-xs font-bold bg-indigo-600 text-white transition'
+          : 'px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50/60 text-indigo-900 border border-indigo-200 hover:bg-indigo-100 transition';
+      }
+
+      REGULATION_OPTIONS.forEach(opt => {
+        const btn = document.getElementById(`subRegBtn-${opt}`);
+        if (!btn) return;
+        btn.className = reg === opt
+          ? 'px-3 py-1 rounded-full text-xs font-bold bg-indigo-600 text-white transition'
+          : 'px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50/60 text-indigo-900 border border-indigo-200 hover:bg-indigo-100 transition';
+      });
+
+      if (shouldRender) {
+        renderChemicals();
+      }
+    }
+
+    // ==========================================
+    // 6. URL 파라미터(QR 스캔 진입) 처리
+    // ==========================================
+    function checkUrlParameters() {
+      const params = new URLSearchParams(window.location.search);
+      const itemId = params.get('id');
+      const encodedData = params.get('data');
+
+      if (itemId) {
+        const target = chemicals.find(c => c.id === itemId);
+        if (target) {
+          document.getElementById('sharedBanner').classList.remove('hidden');
+          openDetailModal(target.id);
+          return;
+        }
+      }
+
+      if (encodedData) {
+        try {
+          const decodedJson = decodeURIComponent(escape(atob(encodedData)));
+          const sharedItem = normalizeItem(JSON.parse(decodedJson));
+          if (sharedItem && sharedItem.name) {
+            const exists = chemicals.find(c => c.id === sharedItem.id);
+            if (!exists) {
+              chemicals.unshift(sharedItem);
+            }
+            document.getElementById('sharedBanner').classList.remove('hidden');
+            openDetailModal(sharedItem.id);
+          }
+        } catch (e) {
+          console.error('QR 데이터 파싱 오류:', e);
+        }
+      }
+    }
+
+    function clearSharedParam() {
+      const cleanUrl = window.location.origin + window.location.pathname;
+      window.history.replaceState({}, document.title, cleanUrl);
+      document.getElementById('sharedBanner').classList.add('hidden');
+      closeModal('detailModal');
+    }
+
+    function resetToHome() {
+      clearSharedParam();
+      document.getElementById('searchInput').value = '';
+      document.getElementById('hazardFilter').value = '';
+      setSubDeptFilter('');
+      setSubRegulationFilter('', false);
+      setSearchScope('all');
+    }
+
+    // ==========================================
+    // 7. 모드 전환 (근로자 열람 / 보건관리자)
+    // ==========================================
+    function requestAdminMode() {
+      if (isAdminMode) return;
+      document.getElementById('pinInput').value = '';
+      document.getElementById('pinModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('pinInput').focus(), 100);
+    }
+
+    function verifyPin() {
+      const input = document.getElementById('pinInput').value;
+      if (input === ADMIN_PIN) {
+        closeModal('pinModal');
+        switchMode('admin');
+        showToast('보건관리자 모드로 전환되었습니다.');
+      } else {
+        showToast('비밀번호가 일치하지 않습니다. (초기값: 1234)');
+      }
+    }
+
+    function switchMode(mode) {
+      isAdminMode = (mode === 'admin');
+      const btnWorker = document.getElementById('btnWorkerMode');
+      const btnAdmin = document.getElementById('btnAdminMode');
+      const adminToolbar = document.getElementById('adminToolbar');
+
+      if (isAdminMode) {
+        btnWorker.className = 'px-3.5 py-2 rounded-lg text-sm font-medium bg-slate-700 hover:bg-slate-600 text-slate-200 transition';
+        btnAdmin.className = 'px-3.5 py-2 rounded-lg text-sm font-medium bg-indigo-600 text-white shadow-sm transition flex items-center gap-1.5';
+        adminToolbar.classList.remove('hidden');
+      } else {
+        btnWorker.className = 'px-3.5 py-2 rounded-lg text-sm font-medium bg-emerald-600 text-white shadow-sm transition';
+        btnAdmin.className = 'px-3.5 py-2 rounded-lg text-sm font-medium bg-slate-700 hover:bg-slate-600 text-slate-200 transition flex items-center gap-1.5';
+        adminToolbar.classList.add('hidden');
+      }
+      renderChemicals();
+    }
+
+    // ==========================================
+    // 8. 화학물질 목록 및 카드 렌더링
+    // ==========================================
+    function populateDeptFilter() {
+      const select = document.getElementById('deptFilter');
+      const currentVal = select.value;
+      select.innerHTML = '<option value="">전체 사업소</option>';
+      BRANCH_OFFICES.forEach(branch => {
+        const opt = document.createElement('option');
+        opt.value = branch;
+        opt.textContent = branch;
+        select.appendChild(opt);
+      });
+      select.value = currentVal;
+    }
+
+    function renderChemicals() {
+      const keyword = document.getElementById('searchInput').value.trim().toLowerCase();
+      const dept = currentSubDept || document.getElementById('deptFilter').value;
+      const hazard = document.getElementById('hazardFilter').value;
+
+      const filtered = chemicals.filter(item => {
+        const deptsList = item.depts || [];
+        const ingredientsList = item.ingredients || [];
+
+        let matchKeyword = true;
+        if (keyword) {
+          if (currentSearchScope === 'product') {
+            matchKeyword = item.name.toLowerCase().includes(keyword);
+          } else if (currentSearchScope === 'chemical') {
+            matchKeyword = ingredientsList.some(ing => ing.chemName.toLowerCase().includes(keyword));
+          } else {
+            matchKeyword =
+              item.name.toLowerCase().includes(keyword) ||
+              ingredientsList.some(ing => ing.chemName.toLowerCase().includes(keyword)) ||
+              deptsList.some(d => d.toLowerCase().includes(keyword)) ||
+              (item.manufacturer && item.manufacturer.toLowerCase().includes(keyword)) ||
+              (item.usage && item.usage.toLowerCase().includes(keyword));
+          }
+        }
+
+        const matchDept = !dept || deptsList.includes(dept);
+        const matchHazard = !hazard || (item.hazards && item.hazards.includes(hazard));
+        const matchRegulation = !currentSubRegulation || ingredientsList.some(ing =>
+          Array.isArray(ing.regulations) && ing.regulations.includes(currentSubRegulation)
+        );
+
+        return matchKeyword && matchDept && matchHazard && matchRegulation;
+      });
+
+      document.getElementById('totalCount').textContent = filtered.length;
+      const grid = document.getElementById('chemicalGrid');
+      const emptyState = document.getElementById('emptyState');
+
+      if (filtered.length === 0) {
+        grid.innerHTML = '';
+        emptyState.classList.remove('hidden');
+        return;
+      }
+
+      emptyState.classList.add('hidden');
+      grid.innerHTML = filtered.map(item => {
+        const deptsBadgesHtml = (item.depts || []).map(d =>
+          `<span class="text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full">${escapeHtml(d)}</span>`
+        ).join('');
+
+        const ingredientsSummaryHtml = (item.ingredients || []).map(ing => `
+          <div class="text-xs text-slate-700 bg-slate-50 border border-slate-200/80 rounded-lg px-2.5 py-1.5">
+            <div class="flex items-center justify-between gap-2 font-semibold">
+              <span class="truncate">${escapeHtml(ing.chemName)}</span>
+              ${ing.content ? `<span class="text-indigo-600 shrink-0">${escapeHtml(ing.content)}</span>` : ''}
+            </div>
+            ${ing.regulations && ing.regulations.length > 0 ? `
+              <div class="flex flex-wrap gap-1 mt-1">
+                ${ing.regulations.map(r => {
+                  const isHighlighted = currentSubRegulation === r;
+                  const badgeClass = isHighlighted
+                    ? 'text-[10px] font-bold bg-indigo-600 text-white px-1.5 py-0.2 rounded'
+                    : 'text-[10px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.2 rounded';
+                  return `<span class="${badgeClass}">${escapeHtml(r)}</span>`;
+                }).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `).join('');
+
+        const ghsIconsHtml = (item.hazards || []).map(hKey => {
+          const g = GHS_DATA[hKey];
+          return g ? `<div class="flex flex-col items-center" title="${g.label}">${g.svg}</div>` : '';
+        }).join('');
+
+        const ppeHtml = (item.ppe || []).slice(0, 3).map(p =>
+          `<span class="text-[11px] bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-md font-medium">${escapeHtml(p)}</span>`
+        ).join('');
+
+        const adminActions = isAdminMode ? `
+          <div class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-end gap-1.5" onclick="event.stopPropagation()">
+            <button onclick="openQrModal('${item.id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition">
+              QR발급
+            </button>
+            <button onclick="openChemicalModal('${item.id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition">
+              수정
+            </button>
+            <button onclick="askDeleteChemical('${item.id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-red-50 text-red-600 hover:bg-red-100 transition">
+              삭제
+            </button>
+          </div>
+        ` : `
+          <div class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between" onclick="event.stopPropagation()">
+            <button onclick="openDetailModal('${item.id}')" class="text-xs font-bold text-emerald-600 hover:text-emerald-700 flex items-center gap-1">
+              MSDS 상세 및 원문 보기 →
+            </button>
+            <button onclick="openQrModal('${item.id}')" class="text-xs text-slate-500 hover:text-slate-800 px-2 py-1 rounded bg-slate-100">
+              QR코드
+            </button>
+          </div>
+        `;
+
+        return `
+          <div onclick="openDetailModal('${item.id}')" class="bg-white rounded-xl border border-slate-200 hover:border-emerald-400 hover:shadow-md transition p-5 cursor-pointer flex flex-col justify-between">
+            <div>
+              <div class="flex flex-wrap gap-1 mb-2">
+                ${deptsBadgesHtml}
+              </div>
+              <h3 class="text-lg font-bold text-slate-900 line-clamp-1">${escapeHtml(item.name)}</h3>
+              <p class="text-xs text-slate-500 mb-3">
+                ${escapeHtml(item.manufacturer || '제조사 미기재')} ${item.usage ? `· ${escapeHtml(item.usage)}` : ''}
+              </p>
+
+              <div class="space-y-1.5 mb-3">
+                ${ingredientsSummaryHtml}
+              </div>
+
+              <div class="flex items-center gap-1.5 mb-3 min-h-[44px]">
+                ${ghsIconsHtml || '<span class="text-xs text-slate-400">등록된 GHS 그림문자 없음</span>'}
+              </div>
+
+              <div class="flex flex-wrap gap-1.5">
+                ${ppeHtml}
+              </div>
+            </div>
+            ${adminActions}
+          </div>
+        `;
+      }).join('');
+    }
+
+    // ==========================================
+    // 9. 상세 열람 모달
+    // ==========================================
+    function openDetailModal(id) {
+      const item = chemicals.find(c => c.id === id);
+      if (!item) return;
+
+      const deptContainer = document.getElementById('detailDeptBadgeContainer');
+      deptContainer.innerHTML = (item.depts || []).map(d =>
+        `<span class="text-xs bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2.5 py-0.5 rounded-full font-medium">${escapeHtml(d)}</span>`
+      ).join('');
+
+      document.getElementById('detailTitle').textContent = item.name;
+      document.getElementById('detailManufacturer').textContent = item.manufacturer || '미기재';
+      document.getElementById('detailUsage').textContent = item.usage || '미기재';
+      document.getElementById('detailUpdated').textContent = item.updatedAt || '-';
+      document.getElementById('detailHandling').textContent = item.handling || '등록된 취급 주의사항이 없습니다.';
+      document.getElementById('detailFirstAid').textContent = item.firstAid || '등록된 응급조치 요령이 없습니다.';
+
+      const ingContainer = document.getElementById('detailIngredientsContainer');
+      if (item.ingredients && item.ingredients.length > 0) {
+        ingContainer.innerHTML = item.ingredients.map((ing, idx) => `
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <span class="text-sm font-bold text-slate-900">${idx + 1}. ${escapeHtml(ing.chemName)}</span>
+              <span class="text-xs font-semibold bg-indigo-100 text-indigo-800 px-2.5 py-0.5 rounded-full">
+                함유량: ${escapeHtml(ing.content || '미기재')}
+              </span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${(ing.regulations && ing.regulations.length > 0)
+                ? ing.regulations.map(r => `<span class="text-xs font-medium bg-amber-100 text-amber-900 px-2 py-0.5 rounded">${escapeHtml(r)}</span>`).join('')
+                : '<span class="text-xs text-slate-400">체크된 법적 관리대상 항목 없음</span>'}
+            </div>
+          </div>
+        `).join('');
+      } else {
+        ingContainer.innerHTML = '<span class="text-sm text-slate-400">등록된 구성 화학물질 정보가 없습니다.</span>';
+      }
+
+      const pdfBtn = document.getElementById('detailPdfLink');
+      pdfBtn.href = item.pdfUrl || '#';
+
+      document.getElementById('detailQrBtn').onclick = () => {
+        openQrModal(item.id);
+      };
+
+      const ghsContainer = document.getElementById('detailGhsContainer');
+      if (item.hazards && item.hazards.length > 0) {
+        ghsContainer.innerHTML = item.hazards.map(hKey => {
+          const g = GHS_DATA[hKey];
+          return g ? `
+            <div class="flex flex-col items-center bg-slate-50 border border-slate-200 rounded-lg p-2 min-w-[74px]">
+              ${g.svg}
+              <span class="text-[11px] font-bold text-slate-700 mt-1">${g.label}</span>
+            </div>
+          ` : '';
+        }).join('');
+      } else {
+        ghsContainer.innerHTML = '<span class="text-sm text-slate-400">해당 없음</span>';
+      }
+
+      const ppeContainer = document.getElementById('detailPpeContainer');
+      if (item.ppe && item.ppe.length > 0) {
+        ppeContainer.innerHTML = item.ppe.map(p =>
+          `<span class="text-xs font-semibold bg-blue-50 text-blue-800 border border-blue-200 px-3 py-1 rounded-full">${escapeHtml(p)}</span>`
+        ).join('');
+      } else {
+        ppeContainer.innerHTML = '<span class="text-sm text-slate-400">등록된 필수 보호구 없음</span>';
+      }
+
+      document.getElementById('detailModal').classList.remove('hidden');
+    }
+
+    // ==========================================
+    // 10. 보건관리자 등록 및 수정 기능
+    // ==========================================
+    function renderDeptCheckboxes() {
+      const container = document.getElementById('deptCheckboxes');
+      container.innerHTML = BRANCH_OFFICES.map(branch => `
+        <label class="cursor-pointer border border-slate-200 rounded-lg px-3 py-2 flex items-center gap-2 hover:bg-indigo-50/50 transition select-none">
+          <input type="checkbox" name="itemDept" value="${branch}" class="accent-indigo-600 w-4 h-4">
+          <span class="text-xs font-semibold text-slate-800">${branch}</span>
+        </label>
+      `).join('');
+    }
+
+    function renderGhsCheckboxes() {
+      const container = document.getElementById('ghsCheckboxes');
+      container.innerHTML = Object.entries(GHS_DATA).map(([key, info]) => `
+        <label class="cursor-pointer border border-slate-200 rounded-lg p-2 flex flex-col items-center hover:bg-slate-50 transition select-none">
+          <input type="checkbox" name="ghsHazard" value="${key}" class="mb-1 accent-indigo-600">
+          ${info.svg}
+          <span class="text-[11px] font-medium text-slate-700 mt-1">${info.label}</span>
+        </label>
+      `).join('');
+    }
+
+    function addIngredientRow(data = { chemName: '', content: '', regulations: [] }) {
+      const container = document.getElementById('ingredientsContainer');
+      const row = document.createElement('div');
+      row.className = 'ingredient-row bg-white border border-slate-300 rounded-xl p-3.5 shadow-2xs relative';
+
+      const regCheckboxesHtml = REGULATION_OPTIONS.map(reg => {
+        const checked = (data.regulations || []).includes(reg) ? 'checked' : '';
+        return `
+          <label class="inline-flex items-center gap-1.5 cursor-pointer bg-slate-50 hover:bg-indigo-50 border border-slate-200 rounded-md px-2.5 py-1 text-xs select-none">
+            <input type="checkbox" class="ing-reg-checkbox accent-indigo-600" value="${reg}" ${checked}>
+            <span class="text-slate-700 font-medium">${reg}</span>
+          </label>
+        `;
+      }).join('');
+
+      row.innerHTML = `
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 mb-2.5">
+          <div class="sm:col-span-7">
+            <label class="block text-[11px] font-bold text-slate-600 mb-1">화학물질명 *</label>
+            <input type="text" class="ing-name-input w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none" placeholder="예: 톨루엔 (Toluene)" value="${escapeHtml(data.chemName || '')}">
+          </div>
+          <div class="sm:col-span-4">
+            <label class="block text-[11px] font-bold text-slate-600 mb-1">함유량 *</label>
+            <input type="text" class="ing-content-input w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none" placeholder="예: 45~55% 또는 99%" value="${escapeHtml(data.content || '')}">
+          </div>
+          <div class="sm:col-span-1 flex items-end justify-end">
+            <button type="button" onclick="removeIngredientRow(this)" class="text-xs text-red-500 hover:text-red-700 hover:bg-red-50 px-2 py-1.5 rounded-lg font-semibold transition" title="이 화학물질 행 삭제">
+              삭제
+            </button>
+          </div>
+        </div>
+        <div>
+          <span class="block text-[11px] font-bold text-slate-600 mb-1.5">법적 관리대상 항목 선택 (중복 체크 가능)</span>
+          <div class="flex flex-wrap gap-1.5">
+            ${regCheckboxesHtml}
+          </div>
+        </div>
+      `;
+
+      container.appendChild(row);
+    }
+
+    function removeIngredientRow(btn) {
+      const container = document.getElementById('ingredientsContainer');
+      if (container.querySelectorAll('.ingredient-row').length <= 1) {
+        showToast('최소 1개 이상의 화학물질 항목이 필요합니다.');
+        return;
+      }
+      btn.closest('.ingredient-row').remove();
+    }
+
+    function openChemicalModal(editId = null) {
+      const form = document.getElementById('chemicalForm');
+      form.reset();
+      document.getElementById('editId').value = '';
+      document.getElementById('deptErrorMsg').classList.add('hidden');
+      document.getElementById('ingredientErrorMsg').classList.add('hidden');
+
+      const ingContainer = document.getElementById('ingredientsContainer');
+      ingContainer.innerHTML = '';
+
+      if (editId) {
+        const item = chemicals.find(c => c.id === editId);
+        if (!item) return;
+        document.getElementById('formModalTitle').textContent = '화학물질 및 MSDS 정보 수정';
+        document.getElementById('editId').value = item.id;
+
+        document.getElementById('inputName').value = item.name;
+        document.getElementById('inputManufacturer').value = item.manufacturer || '';
+        document.getElementById('inputUsage').value = item.usage || '';
+
+        const itemDepts = item.depts || [];
+        document.querySelectorAll('input[name="itemDept"]').forEach(cb => {
+          cb.checked = itemDepts.includes(cb.value);
+        });
+
+        if (item.ingredients && item.ingredients.length > 0) {
+          item.ingredients.forEach(ing => addIngredientRow(ing));
+        } else {
+          addIngredientRow();
+        }
+
+        document.getElementById('inputPdfUrl').value = item.pdfUrl || '';
+        document.getElementById('inputPpe').value = (item.ppe || []).join(', ');
+        document.getElementById('inputHandling').value = item.handling || '';
+        document.getElementById('inputFirstAid').value = item.firstAid || '';
+
+        document.querySelectorAll('input[name="ghsHazard"]').forEach(cb => {
+          cb.checked = (item.hazards || []).includes(cb.value);
+        });
+      } else {
+        document.getElementById('formModalTitle').textContent = '신규 화학물질 및 MSDS 등록';
+        addIngredientRow();
+      }
+
+      document.getElementById('formModal').classList.remove('hidden');
+    }
+
+    async function saveChemical(event) {
+      event.preventDefault();
+
+      const selectedDepts = Array.from(document.querySelectorAll('input[name="itemDept"]:checked')).map(cb => cb.value);
+      if (selectedDepts.length === 0) {
+        document.getElementById('deptErrorMsg').classList.remove('hidden');
+        return;
+      }
+      document.getElementById('deptErrorMsg').classList.add('hidden');
+
+      const ingredientRows = Array.from(document.querySelectorAll('#ingredientsContainer .ingredient-row'));
+      const ingredients = ingredientRows.map(row => {
+        const chemName = row.querySelector('.ing-name-input').value.trim();
+        const content = row.querySelector('.ing-content-input').value.trim();
+        const regulations = Array.from(row.querySelectorAll('.ing-reg-checkbox:checked')).map(cb => cb.value);
+        return { chemName, content, regulations };
+      }).filter(ing => ing.chemName !== '');
+
+      if (ingredients.length === 0) {
+        document.getElementById('ingredientErrorMsg').classList.remove('hidden');
+        return;
+      }
+      document.getElementById('ingredientErrorMsg').classList.add('hidden');
+
+      const submitBtn = document.getElementById('saveSubmitBtn');
+      submitBtn.disabled = true;
+      submitBtn.textContent = '저장 중...';
+
+      const editId = document.getElementById('editId').value;
+      const selectedHazards = Array.from(document.querySelectorAll('input[name="ghsHazard"]:checked')).map(cb => cb.value);
+      const ppeRaw = document.getElementById('inputPpe').value;
+      const ppeArray = ppeRaw.split(',').map(s => s.trim()).filter(Boolean);
+      const today = new Date().toISOString().slice(0, 10);
+
+      const newObj = {
+        id: editId || 'chem-' + Date.now(),
+        name: document.getElementById('inputName').value.trim(),
+        manufacturer: document.getElementById('inputManufacturer').value.trim(),
+        usage: document.getElementById('inputUsage').value.trim(),
+        depts: selectedDepts,
+        ingredients,
+        pdfUrl: document.getElementById('inputPdfUrl').value.trim(),
+        hazards: selectedHazards,
+        ppe: ppeArray,
+        handling: document.getElementById('inputHandling').value.trim(),
+        firstAid: document.getElementById('inputFirstAid').value.trim(),
+        updatedAt: today
+      };
+
+      if (editId) {
+        const idx = chemicals.findIndex(c => c.id === editId);
+        if (idx !== -1) chemicals[idx] = newObj;
+      } else {
+        chemicals.unshift(newObj);
+      }
+
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(chemicals));
+
+      const gasUrl = getActiveGasUrl();
+      if (gasUrl) {
+        const ok = await postToGas({ action: 'upsert', item: newObj });
+        showToast(ok
+          ? '구글 스프레드시트에 실시간 저장되었습니다.'
+          : '로컬에는 저장되었으나 구글 시트 전송에 실패했습니다.');
+      } else {
+        showToast(editId ? '화학물질 정보가 수정되었습니다.' : '신규 화학물질이 등록되었습니다.');
+      }
+
+      submitBtn.disabled = false;
+      submitBtn.textContent = '저장하기';
+      renderChemicals();
+      closeModal('formModal');
+    }
+
+    function askDeleteChemical(id) {
+      const item = chemicals.find(c => c.id === id);
+      if (!item) return;
+      document.getElementById('deleteTargetText').textContent = `'${item.name}' 정보를 목록에서 삭제하시겠습니까?`;
+      document.getElementById('confirmDeleteBtn').onclick = async () => {
+        chemicals = chemicals.filter(c => c.id !== id);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(chemicals));
+        renderChemicals();
+        closeModal('deleteModal');
+
+        const gasUrl = getActiveGasUrl();
+        if (gasUrl) {
+          const ok = await postToGas({ action: 'delete', id });
+          showToast(ok ? '구글 스프레드시트에서도 삭제되었습니다.' : '로컬에서 삭제되었습니다.');
+        } else {
+          showToast('삭제되었습니다.');
+        }
+      };
+      document.getElementById('deleteModal').classList.remove('hidden');
+    }
+
+    // ==========================================
+    // 11. QR코드 생성 및 URL 공유 기능
+    // ==========================================
+    function openQrModal(id) {
+      const item = chemicals.find(c => c.id === id);
+      if (!item) return;
+
+      const deptLabel = (item.depts || []).join(', ');
+      document.getElementById('qrChemName').textContent = item.name;
+      document.getElementById('qrChemMeta').textContent = `${item.manufacturer || '제조사 미기재'} | ${deptLabel}`;
+
+      const baseUrl = window.location.origin + window.location.pathname;
+      const gasUrl = getActiveGasUrl();
+      let shareUrl = '';
+
+      if (gasUrl) {
+        // 구글 시트 연동 시 짧은 고유 ID 링크 생성 (QR 인식이 훨씬 빠름)
+        shareUrl = `${baseUrl}?id=${encodeURIComponent(item.id)}`;
+      } else {
+        // 로컬 모드 시 데이터 압축 URL 생성
+        const payload = {
+          id: item.id,
+          name: item.name,
+          manufacturer: item.manufacturer,
+          usage: item.usage,
+          depts: item.depts,
+          ingredients: item.ingredients,
+          hazards: item.hazards,
+          ppe: item.ppe,
+          handling: item.handling,
+          firstAid: item.firstAid,
+          pdfUrl: item.pdfUrl,
+          updatedAt: item.updatedAt
+        };
+        const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+        shareUrl = `${baseUrl}?data=${encodeURIComponent(encoded)}`;
+      }
+
+      document.getElementById('shareUrlInput').value = shareUrl;
+
+      const qrContainer = document.getElementById('qrcodeContainer');
+      qrContainer.innerHTML = '';
+      new QRCode(qrContainer, {
+        text: shareUrl,
+        width: 180,
+        height: 180,
+        colorDark: '#0f172a',
+        colorLight: '#ffffff',
+        correctLevel: QRCode.CorrectLevel.M
+      });
+
+      document.getElementById('qrModal').classList.remove('hidden');
+    }
+
+    function copyShareUrl() {
+      const input = document.getElementById('shareUrlInput');
+      input.select();
+      input.setSelectionRange(0, 99999);
+      try {
+        document.execCommand('copy');
+        showToast('공유 URL이 클립보드에 복사되었습니다.');
+      } catch (err) {
+        showToast('URL 복사에 실패했습니다. 직접 선택하여 복사해주세요.');
+      }
+    }
+
+    // ==========================================
+    // 12. JSON 백업 및 복원
+    // ==========================================
+    function exportDataJSON() {
+      const dataStr = JSON.stringify(chemicals, null, 2);
+      const blob = new Blob([dataStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `MSDS_통합관리_백업_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('데이터 백업 파일(JSON)이 다운로드되었습니다.');
+    }
+
+    function importDataJSON(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const imported = JSON.parse(e.target.result);
+          if (Array.isArray(imported)) {
+            chemicals = imported.map(normalizeItem);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(chemicals));
+            renderChemicals();
+            showToast(`총 ${imported.length}건의 데이터가 복원되었습니다.`);
+          } else {
+            showToast('올바른 백업 파일 형식이 아닙니다.');
+          }
+        } catch (err) {
+          showToast('파일을 읽는 중 오류가 발생했습니다.');
+        }
+        event.target.value = '';
+      };
+      reader.readAsText(file);
+    }
+
+    // ==========================================
+    // 13. 유틸리티 함수
+    // ==========================================
+    function closeModal(modalId) {
+      document.getElementById(modalId).classList.add('hidden');
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('translate-y-20', 'opacity-0');
+      setTimeout(() => {
+        toast.classList.add('translate-y-20', 'opacity-0');
+      }, 3000);
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+  </script>
+</body>
+</html>
