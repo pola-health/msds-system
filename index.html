@@ -1,3 +1,5 @@
+# 사업장 화학물질 및 MSDS 통합관리 시스템 (URL 연동 완료본)
+
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -569,10 +571,9 @@
 
   <script>
     // =========================================================================
-    // [중요] 발급받은 Google Apps Script 웹 앱 URL을 아래 큰따옴표 안에 붙여넣으세요.
-    // 예: const DEFAULT_GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxqeRbW_QCUD9pyhW7pmL-Nj4TT0vuv1Am9CHQ6IxtrzVFCDpVx5VOAoTE409E5H2wMpg/exec";
+    // Google Apps Script 웹 앱 URL 연결 완료
     // =========================================================================
-    const DEFAULT_GAS_WEB_APP_URL = "";
+    const DEFAULT_GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxqeRbW_QCUD9pyhW7pmL-Nj4TT0vuv1Am9CHQ6IxtrzVFCDpVx5VOAoTE409E5H2wMpg/exec";
 
     const GAS_CODE_TEMPLATE = `const SHEET_NAME = 'MSDS_DB';
 
@@ -889,7 +890,9 @@ function doPost(e) {
     // 3. 초기화 및 구글 스프레드시트 실시간 통신
     // ==========================================
     window.addEventListener('DOMContentLoaded', async () => {
-      document.getElementById('gasCodeBox').value = GAS_CODE_TEMPLATE;
+      const gasBox = document.getElementById('gasCodeBox');
+      if (gasBox) gasBox.value = GAS_CODE_TEMPLATE;
+
       renderDeptCheckboxes();
       renderGhsCheckboxes();
       renderSubRegulationButtons();
@@ -901,12 +904,19 @@ function doPost(e) {
       renderChemicals();
     });
 
+    function isValidGasWebAppUrl(url) {
+      if (!url || typeof url !== 'string') return false;
+      const trimmed = url.trim();
+      return trimmed.startsWith('https://script.google.com/macros/s/') &&
+             !trimmed.includes('/macros/s/https://');
+    }
+
     function getActiveGasUrl() {
       const savedUrl = localStorage.getItem(GAS_URL_STORAGE_KEY);
-      if (savedUrl && savedUrl.trim().startsWith('https://script.google.com/')) {
+      if (isValidGasWebAppUrl(savedUrl)) {
         return savedUrl.trim();
       }
-      if (DEFAULT_GAS_WEB_APP_URL && DEFAULT_GAS_WEB_APP_URL.trim().startsWith('https://script.google.com/')) {
+      if (isValidGasWebAppUrl(DEFAULT_GAS_WEB_APP_URL)) {
         return DEFAULT_GAS_WEB_APP_URL.trim();
       }
       return '';
@@ -914,6 +924,7 @@ function doPost(e) {
 
     function updateSyncBadge() {
       const badge = document.getElementById('syncStatusBadge');
+      if (!badge) return;
       const url = getActiveGasUrl();
       if (url) {
         badge.textContent = '구글시트 실시간 연동됨';
@@ -925,6 +936,22 @@ function doPost(e) {
     }
 
     function normalizeItem(item) {
+      if (!item || typeof item !== 'object') {
+        return {
+          id: 'chem-' + Date.now(),
+          name: '이름 없음',
+          manufacturer: '',
+          usage: '',
+          depts: [],
+          ingredients: [],
+          hazards: [],
+          ppe: [],
+          handling: '',
+          firstAid: '',
+          pdfUrl: '#',
+          updatedAt: ''
+        };
+      }
       const depts = Array.isArray(item.depts)
         ? item.depts
         : (item.dept ? [item.dept] : []);
@@ -948,23 +975,30 @@ function doPost(e) {
       const loader = document.getElementById('loadingIndicator');
 
       if (gasUrl) {
-        loader.classList.remove('hidden');
+        if (loader) loader.classList.remove('hidden');
         try {
           const res = await fetch(`${gasUrl}?t=${Date.now()}`);
-          const json = await res.json();
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const text = await res.text();
+          const json = JSON.parse(text);
           if (json && json.status === 'ok' && Array.isArray(json.data)) {
-            chemicals = json.data.map(normalizeItem);
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(chemicals));
+            if (json.data.length > 0) {
+              chemicals = json.data.map(normalizeItem);
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(chemicals));
+            } else {
+              const saved = localStorage.getItem(STORAGE_KEY);
+              chemicals = saved ? JSON.parse(saved).map(normalizeItem) : [...DEFAULT_CHEMICALS];
+            }
             renderChemicals();
-            if (manualRefresh) showToast('구글 스프레드시트에서 최신 데이터를 불러왔습니다.');
-            loader.classList.add('hidden');
+            if (manualRefresh) showToast('구글 스프레드시트와 동기화되었습니다.');
+            if (loader) loader.classList.add('hidden');
             return;
           }
         } catch (err) {
           console.error('구글 시트 조회 오류:', err);
           if (manualRefresh) showToast('구글 시트 연결에 실패하여 로컬 캐시 데이터를 표시합니다.');
         } finally {
-          loader.classList.add('hidden');
+          if (loader) loader.classList.add('hidden');
         }
       }
 
@@ -991,20 +1025,22 @@ function doPost(e) {
       const gasUrl = getActiveGasUrl();
       if (!gasUrl) return false;
       const loader = document.getElementById('loadingIndicator');
-      loader.classList.remove('hidden');
+      if (loader) loader.classList.remove('hidden');
       try {
         const res = await fetch(gasUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify(payload)
         });
-        const result = await res.json();
+        if (!res.ok) return false;
+        const text = await res.text();
+        const result = JSON.parse(text);
         return result && result.status === 'ok';
       } catch (err) {
         console.error('구글 시트 전송 오류:', err);
         return false;
       } finally {
-        loader.classList.add('hidden');
+        if (loader) loader.classList.add('hidden');
       }
     }
 
@@ -1030,8 +1066,8 @@ function doPost(e) {
 
     async function saveGasUrlSetting() {
       const url = document.getElementById('gasUrlInput').value.trim();
-      if (url && !url.startsWith('https://script.google.com/')) {
-        showToast('올바른 Google Apps Script 웹 앱 URL(https://script.google.com/...)을 입력하세요.');
+      if (url && !isValidGasWebAppUrl(url)) {
+        showToast('올바른 Google Apps Script 웹 앱 URL(https://script.google.com/macros/s/...)을 입력하세요.');
         return;
       }
       if (url) {
@@ -1046,7 +1082,7 @@ function doPost(e) {
 
     async function syncLocalToSheet() {
       const url = document.getElementById('gasUrlInput').value.trim() || getActiveGasUrl();
-      if (!url || !url.startsWith('https://script.google.com/')) {
+      if (!isValidGasWebAppUrl(url)) {
         showToast('먼저 유효한 구글 웹 앱 URL을 입력하고 저장해주세요.');
         return;
       }
@@ -1080,6 +1116,7 @@ function doPost(e) {
       document.getElementById('searchInput').placeholder = placeholders[scope];
 
       Object.entries(buttons).forEach(([key, btn]) => {
+        if (!btn) return;
         if (key === scope) {
           btn.className = 'px-4 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white shadow-xs transition';
         } else {
@@ -1103,9 +1140,11 @@ function doPost(e) {
       document.getElementById('deptFilter').value = dept;
 
       const allBtn = document.getElementById('subDeptBtn-all');
-      allBtn.className = dept === ''
-        ? 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white transition'
-        : 'px-3 py-1 rounded-full text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-300 hover:bg-emerald-50 transition';
+      if (allBtn) {
+        allBtn.className = dept === ''
+          ? 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white transition'
+          : 'px-3 py-1 rounded-full text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-300 hover:bg-emerald-50 transition';
+      }
 
       BRANCH_OFFICES.forEach(branch => {
         const btn = document.getElementById(`subDeptBtn-${branch}`);
@@ -1125,6 +1164,7 @@ function doPost(e) {
 
     function renderSubRegulationButtons() {
       const container = document.getElementById('subRegButtonsContainer');
+      if (!container) return;
       const allBtnHtml = `
         <button type="button" id="subRegBtn-all" onclick="setSubRegulationFilter('')" class="px-3 py-1 rounded-full text-xs font-bold bg-indigo-600 text-white transition">
           전체 항목
@@ -1257,6 +1297,7 @@ function doPost(e) {
     // ==========================================
     function populateDeptFilter() {
       const select = document.getElementById('deptFilter');
+      if (!select) return;
       const currentVal = select.value;
       select.innerHTML = '<option value="">전체 사업소</option>';
       BRANCH_OFFICES.forEach(branch => {
@@ -1280,14 +1321,14 @@ function doPost(e) {
         let matchKeyword = true;
         if (keyword) {
           if (currentSearchScope === 'product') {
-            matchKeyword = item.name.toLowerCase().includes(keyword);
+            matchKeyword = (item.name || '').toLowerCase().includes(keyword);
           } else if (currentSearchScope === 'chemical') {
-            matchKeyword = ingredientsList.some(ing => ing.chemName.toLowerCase().includes(keyword));
+            matchKeyword = ingredientsList.some(ing => (ing.chemName || '').toLowerCase().includes(keyword));
           } else {
             matchKeyword =
-              item.name.toLowerCase().includes(keyword) ||
-              ingredientsList.some(ing => ing.chemName.toLowerCase().includes(keyword)) ||
-              deptsList.some(d => d.toLowerCase().includes(keyword)) ||
+              (item.name || '').toLowerCase().includes(keyword) ||
+              ingredientsList.some(ing => (ing.chemName || '').toLowerCase().includes(keyword)) ||
+              deptsList.some(d => (d || '').toLowerCase().includes(keyword)) ||
               (item.manufacturer && item.manufacturer.toLowerCase().includes(keyword)) ||
               (item.usage && item.usage.toLowerCase().includes(keyword));
           }
@@ -1478,6 +1519,7 @@ function doPost(e) {
     // ==========================================
     function renderDeptCheckboxes() {
       const container = document.getElementById('deptCheckboxes');
+      if (!container) return;
       container.innerHTML = BRANCH_OFFICES.map(branch => `
         <label class="cursor-pointer border border-slate-200 rounded-lg px-3 py-2 flex items-center gap-2 hover:bg-indigo-50/50 transition select-none">
           <input type="checkbox" name="itemDept" value="${branch}" class="accent-indigo-600 w-4 h-4">
@@ -1488,6 +1530,7 @@ function doPost(e) {
 
     function renderGhsCheckboxes() {
       const container = document.getElementById('ghsCheckboxes');
+      if (!container) return;
       container.innerHTML = Object.entries(GHS_DATA).map(([key, info]) => `
         <label class="cursor-pointer border border-slate-200 rounded-lg p-2 flex flex-col items-center hover:bg-slate-50 transition select-none">
           <input type="checkbox" name="ghsHazard" value="${key}" class="mb-1 accent-indigo-600">
@@ -1706,10 +1749,8 @@ function doPost(e) {
       let shareUrl = '';
 
       if (gasUrl) {
-        // 구글 시트 연동 시 짧은 고유 ID 링크 생성 (QR 인식이 훨씬 빠름)
         shareUrl = `${baseUrl}?id=${encodeURIComponent(item.id)}`;
       } else {
-        // 로컬 모드 시 데이터 압축 URL 생성
         const payload = {
           id: item.id,
           name: item.name,
@@ -1732,14 +1773,16 @@ function doPost(e) {
 
       const qrContainer = document.getElementById('qrcodeContainer');
       qrContainer.innerHTML = '';
-      new QRCode(qrContainer, {
-        text: shareUrl,
-        width: 180,
-        height: 180,
-        colorDark: '#0f172a',
-        colorLight: '#ffffff',
-        correctLevel: QRCode.CorrectLevel.M
-      });
+      if (typeof QRCode !== 'undefined') {
+        new QRCode(qrContainer, {
+          text: shareUrl,
+          width: 180,
+          height: 180,
+          colorDark: '#0f172a',
+          colorLight: '#ffffff',
+          correctLevel: QRCode.CorrectLevel.M
+        });
+      }
 
       document.getElementById('qrModal').classList.remove('hidden');
     }
@@ -1798,11 +1841,13 @@ function doPost(e) {
     // 13. 유틸리티 함수
     // ==========================================
     function closeModal(modalId) {
-      document.getElementById(modalId).classList.add('hidden');
+      const el = document.getElementById(modalId);
+      if (el) el.classList.add('hidden');
     }
 
     function showToast(msg) {
       const toast = document.getElementById('toast');
+      if (!toast) return;
       toast.textContent = msg;
       toast.classList.remove('translate-y-20', 'opacity-0');
       setTimeout(() => {
@@ -1822,3 +1867,5 @@ function doPost(e) {
   </script>
 </body>
 </html>
+
+
